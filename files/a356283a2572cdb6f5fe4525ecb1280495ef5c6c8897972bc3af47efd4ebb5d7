@@ -39,7 +39,7 @@ window.LEARN={
   // the busiest minute shows the rhythm best
   const top=[...l].sort((a,b)=>b.cuts/b.dur-a.cuts/a.dur)[0];return{dur,cuts:sum(x=>x.cuts),len,first:l[0].first,pat:top.sh.slice(0,12).map(x=>Math.min(3,Math.max(.5,Math.round(x/len*2)/2))),tr:add('tr'),fx:add('fx'),on:0,bpm:0,fl:Object.entries(fl).sort((a,b)=>b[1]-a[1])[0][0]}},
  /* turn everything learned so far into one style */
- style(ls){if(!ls.length)return null;const w=ls.map((_,i)=>1+i/ls.length),W=w.reduce((a,b)=>a+b,0),avg=f=>ls.reduce((a,l,i)=>a+f(l)*w[i],0)/W;
+ style(ls){if(!ls.length)return null;const w=ls.map((l,i)=>(1+i/ls.length)*(l.w||1)),W=w.reduce((a,b)=>a+b,0),avg=f=>ls.reduce((a,l,i)=>a+f(l)*w[i],0)/W;
   const len=Math.min(6,Math.max(.25,Math.exp(avg(l=>Math.log(l.len))))),spread=(o,n)=>{const l=Object.entries(o).filter(x=>x[1]>.06).sort((a,b)=>b[1]-a[1]),t=l.reduce((a,x)=>a+x[1],0),g=Object.fromEntries(l.map(x=>[x[0],0])),r=[];for(let i=1;i<=n&&l.length;i++){const k=l.map(x=>[x[0],x[1]/t*i-g[x[0]]]).sort((a,b)=>b[1]-a[1])[0][0];g[k]++;r.push(k)}return r};
   const tr={},fx={none:0};for(const k of['cut','flash','zoom','whip'])tr[k]=avg(l=>l.tr[k]/Math.max(1,l.cuts));for(const k of['punch','shake','flash'])fx[k]=avg(l=>Math.min(1,l.fx[k]/Math.max(1,l.cuts+1)));fx.none=Math.max(0,1-fx.punch-fx.shake-fx.flash);
   const fls={};ls.forEach((l,i)=>fls[l.fl]=(fls[l.fl]||0)+w[i]);const fl=Object.entries(fls).sort((a,b)=>b[1]-a[1])[0][0];

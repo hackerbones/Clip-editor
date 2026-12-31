@@ -52,8 +52,8 @@ window.TPL=(()=>{
  // which ones suit this moment, in an order that changes with the seed, so clips next to each other look different
  const fits=(k,c)=>k==='count'?c.kills>1:['first','ramp','build','rush','peek','loop'].includes(k)?c.lead>2:true;
  const rnd=s=>()=>(s=s*16807%2147483647)/2147483647;
- function deal(cs,seed){const R=rnd(101+seed*7919),used={},out=[];cs.forEach((c,i)=>{const l=Object.keys(all).filter(k=>fits(k,c)).map(k=>({k,v:(used[k]||0)*10+(out[i-1]===k?50:0)+R()*2-(k==='count'?1.5+c.kills*.3:0)-(c.death&&(k==='freeze'||k==='first')?1.2:0)})).sort((x,y)=>x.v-y.v);const k=l[0].k;used[k]=(used[k]||0)+1;out.push(k)});return out}
+ function deal(cs,seed,pull){const R=rnd(101+seed*7919),used={},out=[];cs.forEach((c,i)=>{const l=Object.keys(all).filter(k=>fits(k,c)).map(k=>({k,v:(used[k]||0)*10+(out[i-1]===k?50:0)+R()*2-(k==='count'?1.5+c.kills*.3:0)-(c.death&&(k==='freeze'||k==='first')?1.2:0)-(pull?pull(k):0)})).sort((x,y)=>x.v-y.v);const k=l[0].k;used[k]=(used[k]||0)+1;out.push(k)});return out}
  // a small drawing of the rhythm: one bar for each piece
  const COL={slow:'#ff5b4a',fz:'#ffffff',split:'#ffd23f',fast:'#4a8dff',n:'#8b919b'};
  const bars=segs=>{const l=segs.map(s=>Math.max(.12,(s.out-s.in)/s.sp)),t=l.reduce((a,b)=>a+b,0);return segs.map((s,i)=>`<i style="flex:${(l[i]/t).toFixed(3)};background:${s.fz?COL.fz:s.split||s.grid||s.pip||s.mir||s.card?COL.split:s.sp<.95?COL.slow:s.sp>1.3?COL.fast:COL.n};height:${Math.round(38+62*Math.min(1,((s.cam?.[1]||1)-1)/.9))}%"></i>`).join('')};
- return{all,ang,deal,bars,fits,dress,PACK}})();
+ return{all,ang,deal,bars,fits,dress,PACK,kit:{ang,lead,end,shots,main,tail}}})();

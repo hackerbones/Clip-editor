@@ -36,7 +36,7 @@ async function api(p,s,q){const E=encodeURIComponent;let u=null,want='',head={'U
   else if(p==='audio'){if(at(s.get('u'),'freesound.org','jamendo.com','wikimedia.org'))u=s.get('u')}
   else if(p==='picture'){want='image/';if(at(s.get('u'),'wikimedia.org','api.openverse.org'))u=s.get('u')}
   else if(p==='title'){if(at(s.get('u'),'youtube.com','youtu.be'))u='https://www.youtube.com/oembed?format=json&url='+E(s.get('u'));else if(at(s.get('u'),'tiktok.com'))u='https://www.tiktok.com/oembed?url='+E(s.get('u'))}
-  else if(p==='youtube'){const k=q.headers.get('x-yt-key');if(!k)return reply(401);head['X-Goog-Api-Key']=k;u='https://www.googleapis.com/youtube/v3/'+(s.get('kind')==='videos'?'videos?part=snippet,statistics&maxResults=50&id='+E(s.get('id')||''):`search?part=id&type=video&order=viewCount${s.get('any')==='1'?'':'&videoDuration=short'}&relevanceLanguage=en&maxResults=50&q=${E(s.get('q')||'')}&publishedAfter=${E(s.get('after')||'')}`)}
+  else if(p==='youtube'){const k=q.headers.get('x-yt-key');if(!k)return reply(401);head['X-Goog-Api-Key']=k;u='https://www.googleapis.com/youtube/v3/'+(s.get('kind')==='videos'?'videos?part=snippet,statistics,contentDetails&maxResults=50&id='+E(s.get('id')||''):`search?part=id&type=video&order=viewCount${s.get('any')==='1'?'':'&videoDuration=short'}&relevanceLanguage=en&maxResults=50&q=${E(s.get('q')||'')}&publishedAfter=${E(s.get('after')||'')}`)}
   else if(p==='lyrics')u='https://lrclib.net/api/search?'+(s.has('q')?'q='+E(s.get('q')):`track_name=${E(s.get('t')||'')}&artist_name=${E(s.get('a')||'')}`);
   if(!u)return reply(404);let r;try{r=await net.fetch(u,{headers:head,signal:AbortSignal.timeout(30000)})}catch{return reply(502)}
   const t=(r.headers.get('content-type')||'').split(';')[0];if(!r.ok)return reply(r.status);if(want&&(!t.startsWith(want)||t.includes('svg'))||+r.headers.get('content-length')>4e7)return reply(502);return reply(200,r.body,p==='audio'?'audio/mpeg':t||'application/json')}
@@ -46,7 +46,7 @@ function menu(){tray?.setToolTip(live?`Clip editor is watching. ${count} clip${c
 const now=()=>win?.webContents.send('clip-now');
 const boxFile=()=>path.join(app.getPath('userData'),'window.json');
 function open(){let b={};try{b=JSON.parse(fs.readFileSync(boxFile(),'utf8'));const a=screen.getDisplayMatching(b).workArea;if(b.x<a.x-50||b.y<a.y-50||b.x>a.x+a.width-100||b.y>a.y+a.height-100)b={width:b.width,height:b.height}}catch{}
-  win=new BrowserWindow({width:1280,height:820,...b,minWidth:420,minHeight:560,show:false,backgroundColor:'#0a0b0d',autoHideMenuBar:true,title:'Clip editor',icon:path.join(__dirname,'icon.png'),webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false,spellcheck:false}});
+  win=new BrowserWindow({width:1280,height:820,...b,minWidth:420,minHeight:560,show:false,backgroundColor:'#07191b',autoHideMenuBar:true,title:'Clip editor',icon:path.join(__dirname,'icon.png'),webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false,spellcheck:false}});
   win.removeMenu();if(b.max)win.maximize();win.once('ready-to-show',()=>win.show());
   win.webContents.setWindowOpenHandler(({url})=>{if(/^https:\/\//.test(url))shell.openExternal(url);return{action:'deny'}});
   win.webContents.on('will-navigate',(e,url)=>{if(!url.startsWith('clip://app/')){e.preventDefault();if(/^https:\/\//.test(url))shell.openExternal(url)}});

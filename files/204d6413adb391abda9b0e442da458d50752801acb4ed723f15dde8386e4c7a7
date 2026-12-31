@@ -1,0 +1,74 @@
+/* The part that improves itself. It turns lessons and your marks into new templates, tries them, keeps the ones that work and drops the ones that don't.
+   A template of its own is only data (a recipe), so it can never break the app: every recipe is checked before it is used. */
+window.EVO=(()=>{
+ const K0={on:true,level:1,next:1,at:0,since:0,used:[],genes:[],log:[],votes:{}};let E=load();
+ function load(){try{const o=JSON.parse(localStorage.evo||'{}');return{...K0,...o,used:o.used||[],genes:(o.genes||[]).filter(x=>x?.g&&ok(x.g)),log:o.log||[],votes:o.votes||{}}}catch{return{...K0,used:[],genes:[],log:[],votes:{}}}}
+ const keep=()=>{try{localStorage.evo=JSON.stringify(E)}catch{}};
+ const any=l=>l[Math.floor(Math.random()*l.length)],cl=(v,a,b)=>Math.min(b,Math.max(a,v)),rd=v=>Math.round(v*100)/100;
+ // ways to show the big moment: words, and the pieces it is made of
+ const HIT={
+  slow:['slow-mo',(c,p,e,k)=>[k.main(c,p,e,{sp:c.G.sp,cam:[1.05,1.55]})]],
+  replay:['replay',(c,p,e,k)=>[k.main(c,p,e,{...k.ang(0)}),c.g({in:Math.max(c.a,c.h-.6),out:k.end(c,.4),sp:c.G.sp,vol:.9,hit:c.h,cam:[1.4,1.75],vig:1,tr:'flash',td:.18})]],
+  steps:['step zoom',(c,p,e,k)=>[...(c.h-p>.15?[k.main(c,p,c.h,{fx:'none',cam:[1,1.05]})]:[]),k.main(c,Math.max(p,c.h),e,{cam:[1.15,2],steps:3})]],
+  three:['three screens',(c,p,e,k)=>[k.main(c,p,e,{grid:3})]],four:['four screens',(c,p,e,k)=>[k.main(c,p,e,{grid:4})]],
+  split:['split screen',(c,p,e,k)=>[k.main(c,p,e,{split:1})]],corner:['corner close-up',(c,p,e,k)=>[k.main(c,p,e,{pip:1,cam:[1,1.08]})]],
+  mirror:['mirror',(c,p,e,k)=>[...(c.h-p>.2?[k.main(c,p,c.h,{...k.ang(0)})]:[]),c.g({in:Math.max(p,c.h),out:e,hit:c.h,mir:1,cam:[1.1,1.4],fx:'flash'})]],
+  ghost:['ghost trail',(c,p,e,k)=>[k.main(c,p,e,{sp:c.G.sp,echo:1,cam:[1.05,1.4]})]],
+  triple:['triple hit',(c,p,e,k)=>[k.main(c,p,e,{...k.ang(0)}),...[1.45,2].map((z,i)=>c.g({in:Math.max(c.a,c.h-.3),out:k.end(c,.3),vol:.6,hit:c.h,fx:'punch',cam:[z,z+.12],sp:i?.7:1}))]],
+  card:['floating screen',(c,p,e,k)=>[k.main(c,p,e,{card:1,sp:c.G.sp>.7?c.G.sp:.7,cam:[1.1,1.35]})]],
+  hard:['punch',(c,p,e,k)=>[k.main(c,p,e,{fx:c.G.hfx||'punch',cam:[1.02,1.3]})]]};
+ // what the built in templates are known for, so the ones you like can be mixed in
+ const TRAIT={replay:{hit:'replay'},angles:{hit:'replay',ang:[1,3,2]},first:{open:1,hit:'slow'},ramp:{fast:2,hit:'slow'},quick:{hit:'hard',ls:[.9,.45,.45,.7]},freeze:{hit:'slow',fl:'mono'},split:{hit:'split'},cine:{hit:'slow',fl:'cine',tr:['fade']},steps:{hit:'steps'},three:{hit:'three'},four:{hit:'four'},corner:{hit:'corner'},card:{hit:'card'},mirror:{hit:'mirror'},ghost:{hit:'ghost'},triple:{hit:'triple'},rush:{fast:2.8,hit:'replay'},snap:{hit:'hard',fx:['punch']},tilt:{hit:'slow',ang:[3,7]},peek:{open:1,hit:'hard'},stack:{tr:['up'],hit:'hard'},circle:{tr:['iris'],hit:'hard'},duo:{hit:'split'}};
+ const TRS=['cut','flash','zoom','whip','fade','glitch','iris','up','spin','slide','diag','bars'],FXS=['none','punch','shake','flash','glitch','pulse','slow'],FLS=['none','edit','pop','cine','cold','warm','mono','fadeo'];
+ const num=(v,a,b)=>typeof v==='number'&&v>=a&&v<=b;
+ function ok(g){return!!(g&&HIT[g.hit]&&Array.isArray(g.ls)&&g.ls.length&&g.ls.every(x=>num(x,.25,4))&&num(g.lead,2,9)&&num(g.pre,.1,2.5)&&num(g.post,.2,1.8)&&num(g.sp,.4,1)&&num(g.fast,1,3)&&num(g.td,.08,.5)&&g.tr?.length&&g.tr.every(x=>TRS.includes(x))&&g.fx?.length&&g.fx.every(x=>FXS.includes(x))&&FLS.includes(g.fl)&&g.ang?.length&&g.ang.every(x=>num(x,0,7)))}
+ function cut(g,c0){const k=TPL.kit,c={...c0,G:g},x=k.lead(c,g.lead),p=Math.max(x,c.h-g.pre),e=k.end(c,g.post),l=[];
+  if(g.open&&c.h-c.a>1.5)l.push(c.g({in:c.h-.18,out:k.end(c,.22),hit:c.h,cam:[1.4,1.5],fx:'flash',vol:.7}));
+  const s=k.shots(c,x,p,g.ls,{ang:g.ang.map(a=>a+(c.n%2)*2),fx:g.fx,with:g.fast>1.1?{sp:g.fast,vol:.6}:{}});let j=0;for(const q of s){const t=l.length?g.tr[j++%g.tr.length]:'cut';l.push(t==='cut'?q:{...q,tr:t,td:g.td})}
+  HIT[g.hit][1](c,p,e,k).forEach((q,i)=>{const t=l.length&&!i?g.tr[j%g.tr.length]:null;l.push(t&&t!=='cut'?{...q,tr:t,td:g.td}:q)});l.push(...k.tail(c,e,{tr:g.tr.find(t=>t!=='cut')||'zoom',td:g.td}));
+  return g.fl==='none'?l:l.map(q=>({...q,fl:g.fl}))}
+ /* makes the template on pretend clips first, and only lets it in when every piece is sound */
+ function sound(g){if(!ok(g))return false;for(const[a,z,h]of[[0,30,24],[5,13,11],[0,6,3],[40,62,52],[0,4,1.2]]){let l;try{l=cut(g,{a,z,h,n:1,kills:[h],kind:'kill',g:o=>({sp:1,vol:1,tr:'cut',td:.16,fx:'none',...o})})}catch{return false}
+   l=l.filter(s=>s.out-s.in>.03);if(!l.length||l.length>40)return false;let t=0;for(const s of l){if(!(s.in>=a-.01&&s.out<=z+.01&&s.sp>.2))return false;t+=(s.out-s.in)/s.sp}if(t<1.5||t>45||!l.some(s=>s.in<=h&&s.out>=h))return false}return true}
+ const mid=l=>[...l].sort((a,b)=>a-b)[l.length>>1],sig=g=>[g.hit,g.fl,Math.round(mid(g.ls)*2),g.tr.find(t=>t!=='cut')||'cut',g.open?1:0,g.fast>1.1?1:0].join();
+ const pace=v=>v<.6?'Rapid':v<1.1?'Fast':v<2?'Steady':'Slow';
+ function name(g){let n=(g.fl==='mono'?'Black and white ':g.fast>1.1?'Speed-up ':g.open?'Teaser ':pace(mid(g.ls))+' ')+HIT[g.hit][0],q=n,i=2;while([...E.genes.map(x=>x.n),...Object.values(TPL.all).map(x=>x.n)].includes(q))q=n+' '+i++;return q}
+ const words=g=>{const t=[...new Set(g.tr.filter(x=>x!=='cut'))],W={flash:'flashes',zoom:'quick zooms',whip:'fast swipes',fade:'soft fades',glitch:'glitches',iris:'circle reveals',up:'rolling shots',spin:'spins',slide:'slides',diag:'diagonal wipes',bars:'blinds'};return`a cut about every ${mid(g.ls).toFixed(1)} s${t.length?' with '+t.slice(0,2).map(x=>W[x]).join(' and '):''}`};
+ // from one lesson: its rhythm, its transitions, its effects and its colours
+ function fromLesson(l,liked){const u=cl(l.len,.35,2.6),ls=(l.pat||[1]).slice(0,6).map(x=>rd(cl(x*u,.3,3))),n=Math.max(1,l.cuts),many=(o,min)=>Object.entries(o||{}).filter(x=>x[0]!=='cut'&&x[1]/n>min).sort((a,b)=>b[1]-a[1]).map(x=>x[0]);
+  const tr=many(l.tr,.06),fx=many(l.fx,.1),T=liked?TRAIT[liked]||E.genes.find(x=>x.id===liked)?.g||{}:{};
+  const hit=T.hit||any(fx[0]==='punch'?['steps','triple','hard']:fx[0]==='flash'?['replay','mirror','triple']:fx[0]==='shake'?['ghost','slow','hard']:u<.8?['three','triple','steps','split']:['slow','replay','corner','card','split']);
+  return{ls,lead:rd(cl(ls.reduce((a,b)=>a+b,0)*1.1,3.5,7)),pre:rd(cl(u*.7,.3,1.4)),post:rd(cl(u*.8,.4,1.1)),hit,sp:any([.45,.5,.6]),hfx:fx[0]||'punch',fast:T.fast||(u>1.6&&Math.random()<.4?2:1),open:T.open||(l.first<1&&Math.random()<.4?1:0),tr:tr.length?['cut',...tr,tr[0]].slice(0,4):['cut'],td:rd(cl(u*.22,.12,.35)),fx:['none',...fx].slice(0,3),fl:l.fl||'none',ang:T.ang||any([[0,1,3],[1,2,5],[0,2,4,6],[3,1,7]])}}
+ // a small change to something that already works
+ function change(g){g=JSON.parse(JSON.stringify(g));for(let i=0;i<2;i++){const w=any(['ls','hit','tr','fl','sp','open','fast','ang','fx']);if(w==='ls'){const k=any([.7,.8,1.25,1.4]);g.ls=g.ls.map(x=>rd(cl(x*k,.3,3)))}if(w==='hit')g.hit=any(Object.keys(HIT));if(w==='tr'){const t=any(TRS.slice(1));g.tr=['cut',t]}if(w==='fl')g.fl=any(FLS.slice(0,6));if(w==='sp')g.sp=any([.45,.5,.6,.7]);if(w==='open')g.open=g.open?0:1;if(w==='fast')g.fast=g.fast>1.1?1:any([1.8,2.2,2.6]);if(w==='ang')g.ang=[any([0,1,2]),any([3,5,7]),any([4,6,1])];if(w==='fx')g.fx=['none',any(FXS.slice(1))]}return g}
+ const base=k=>({ls:[1.6,1.1,1.8],lead:5,pre:.6,post:.7,hit:'slow',sp:.5,fast:1,open:0,tr:['cut','zoom'],td:.2,fx:['none'],fl:'none',ang:[0,1,3],...(TRAIT[k]||{})});
+ // ---- how each template is doing
+ function stat(){const s={};for(const v of Object.values(E.votes)){const q=s[v.k]||={up:0,down:0,n:0};q[v.y?'up':'down']+=v.w||1;q.n++}return s}
+ const score=q=>q?(q.up-q.down)/(q.n+1.5):0;
+ function vote(id,k,y,w=1){if(!k)return;if(y==null)delete E.votes[id];else{if(!E.votes[id])E.since++;E.votes[id]={k,y:y?1:0,w}}const l=Object.keys(E.votes);for(const x of l.slice(0,Math.max(0,l.length-400)))delete E.votes[x];keep()}
+ /* how much more or less often a template should be used. New ones get a few tries. */
+ function pull(k,s=stat()){if(!E.on)return 0;const me=E.genes.find(x=>x.id===k),q=s[k];return cl(score(q)*4,-7,4)+(me&&(q?.n||0)<2?.9:0)}
+ const say=t=>{E.log.unshift({at:Date.now(),t,l:E.level});E.log=E.log.slice(0,40)};
+ function add(g,from,why){const x={id:'my'+E.next++,n:name(g),d:`${why} It has ${words(g)}.`,g,from,at:Date.now()};E.genes.push(x);say(`New template: ${x.n}. ${x.d}`);return x}
+ function put(){for(const k in TPL.all)if(TPL.all[k].evo)delete TPL.all[k];for(const x of E.genes)TPL.all[x.id]={k:x.id,n:x.n,d:x.d,evo:1,cut:c=>cut(x.g,c)}}
+ /* one round of getting better. Gives back what changed. */
+ function grow(LS,most=3){if(!E.on)return null;const s=stat(),out={add:[],drop:[]};
+  // 1. drop its own templates that you keep marking bad
+  for(const x of[...E.genes]){const q=s[x.id];if(q&&q.down>=2&&score(q)<-.3){E.genes=E.genes.filter(y=>y!==x);out.drop.push(x);say(`Dropped ${x.n}, because you marked it bad.`)}}
+  // 2. learn from videos it hasn't used yet, the best edited first
+  const seen=new Set(E.genes.map(x=>sig(x.g))),liked=Object.entries(s).filter(([k,q])=>score(q)>.25&&(TRAIT[k]||E.genes.some(x=>x.id===k))).sort((a,b)=>score(b[1])-score(a[1])).map(x=>x[0]);
+  const tryAdd=(mk,from,why)=>{for(let i=0;i<14;i++){let g=mk();if(i>4)g=change(g);if(seen.has(sig(g))||!sound(g))continue;seen.add(sig(g));out.add.push(add(g,from,why));return true}return false};
+  const fresh=LS.filter(l=>!E.used.includes(l.id)&&l.cuts>1&&l.len).sort((a,b)=>(b.q||0)-(a.q||0));
+  for(const l of fresh.slice(0,most)){tryAdd(()=>fromLesson(l,Math.random()<.4?liked[0]:null),[l.id],`Made from ${String(l.name).split(',')[0]}'s editing.`)}
+  E.used=[...E.used,...fresh.slice(0,most).map(l=>l.id)].slice(-300);
+  // 3. build on what you like
+  if(liked.length&&E.since>=5&&out.add.length<most){const k=liked[Math.floor(Math.random()*Math.min(3,liked.length))],m=E.genes.find(x=>x.id===k),n=m?.n||TPL.all[k]?.n;tryAdd(()=>change(m?m.g:base(k)),m?m.from:[],`Built on ${n}, because you liked it.`)}
+  E.at=Date.now();if(!out.add.length&&!out.drop.length){keep();return null}
+  // 4. never more than 14 of its own: the weakest one makes room
+  while(E.genes.length>14){const w=[...E.genes].filter(x=>!out.add.includes(x)).sort((a,b)=>score(s[a.id])-score(s[b.id])||a.at-b.at)[0]||E.genes[0];E.genes=E.genes.filter(x=>x!==w);out.drop.push(w);say(`Dropped ${w.n} to make room.`)}
+  E.level++;E.log.filter(x=>x.l===E.level-1&&Date.now()-x.at<2000).forEach(x=>x.l=E.level);E.since=0;E.at=Date.now();keep();put();return out}
+ /* videos whose templates you like count for more in your style */
+ function weigh(LS){const s=stat();for(const l of LS){const g=E.genes.filter(x=>x.from?.includes(l.id)&&s[x.id]);l.w=g.length?rd(cl(1+g.reduce((a,x)=>a+score(s[x.id]),0),.3,3)):1}}
+ const FLAGS={slow:{cam:[1.05,1.4]},replay:{cam:[1.3,1.6],vig:1},steps:{steps:3,fx:'none',cam:[1.05,2]},three:{grid:3},four:{grid:4},split:{split:1},corner:{pip:1},mirror:{mir:1,fx:'flash'},ghost:{echo:1,cam:[1.05,1.35]},triple:{cam:[1.5,1.9],fx:'punch'},card:{card:1,cam:[1,1.12]},hard:{cam:[1,1.5,1],fx:'punch'}};
+ return{get E(){return E},keep,vote,stat,score,pull,grow,put,weigh,sound,cut,HIT,fresh:LS=>LS.some(l=>l.cuts>1&&l.len&&!E.used.includes(l.id)),ready(LS){return E.on&&Date.now()-E.at>6e5&&(this.fresh(LS)||E.since>=6)},flag:id=>{const g=E.genes.find(x=>x.id===id)?.g;return g&&{...FLAGS[g.hit],...(g.fl==='none'?{}:{fl:g.fl})}},
+  forget(id){const x=E.genes.find(y=>y.id===id);if(!x)return;E.genes=E.genes.filter(y=>y!==x);say(`You removed ${x.n}.`);keep();put()},reset(){E={...K0,on:E.on,used:[],genes:[],log:[],votes:{}};keep();put()}}})();

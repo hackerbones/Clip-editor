@@ -1,0 +1,13 @@
+/* Shows when a new version is ready. The app itself does the downloading and checking. */
+(()=>{const $=i=>document.getElementById(i),pc=!!window.Desk,H=window.Host;if(!pc&&!H?.updLook)return;let ver='',st={state:'none'},asked=false,later='',tried='',told=false;try{tried=localStorage.updAuto||''}catch{}
+// once per version, so a version that won't go in can never restart the app over and over
+const auto=()=>st.state==='ready'&&tried!==st.version;
+setInterval(async()=>{if(!auto()||!window.__calm?.())return;tried=st.version;try{localStorage.updAuto=tried;await window.__keep?.()}catch{}pc?Desk.restart():H.updRestart()},3000);
+setInterval(()=>{if(st.state!=='get'&&st.state!=='ready'&&navigator.onLine!==false)pc?Desk.look():H.updLook()},36e5);
+const say=t=>window.__app?.toast?.(t),bar=$('upd'),busy=()=>!$('busy').hidden||window.PC?.live?.run;
+function draw(){$('up-v').textContent=ver||'';$('up-b').hidden=false;$('up-s').textContent=st.state==='get'?Math.round((st.part||0)*100)+'%':st.state==='ready'?'Restart':'Update';$('up-c').className=st.state==='get'?'spin':st.state==='ready'?'rdy':'';$('up-c').disabled=st.state==='get';
+  if(ver&&tried===ver&&!told){told=true;let old='';try{old=localStorage.updSaid||'';localStorage.updSaid=ver}catch{}if(old!==ver)setTimeout(()=>say(`Updated to version ${ver}.`),1200)}const s=(st.state==='ready'&&!auto()||st.state==='big')&&later!==st.version;bar.hidden=!s;if(s){$('up-t').textContent=st.state==='big'?`Version ${st.version} needs a new install.`:`Version ${st.version} is ready.${st.notes?' '+st.notes:''}`;$('up-g').textContent=st.state==='big'?'Get it':'Restart';$('up-g').hidden=st.state==='big'&&!st.url}}
+const go=()=>{if(st.state==='big')return pc?window.open(st.url,'_blank'):location.href=st.url;if(busy())return window.__app?.toast?.('Finish what it\'s doing first. It also updates by itself the next time you open it.');pc?Desk.restart():H.updRestart()};
+window.__upd=u=>{if(typeof u==='string')u=JSON.parse(u);st=u;draw();if(asked&&u.state!=='get'){asked=false;if(u.state==='none')say(`You have the newest version, ${ver}.`);if(u.state==='fail')say('Couldn\'t check for updates. Look at your internet and try again.')}};
+$('up-g').onclick=go;$('up-l').onclick=()=>{later=st.version;draw()};$('up-c').onclick=()=>{if(st.state==='ready')return go();asked=true;$('up-c').className='spin';pc?Desk.look():H.updLook()};
+if(pc){Desk.onUpdate(window.__upd);Desk.onVersion(v=>{ver=v;draw()});Desk.ok()}else{ver=H.updVersion();draw();H.updOk();H.updLook()}})();

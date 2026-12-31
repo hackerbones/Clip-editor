@@ -1,0 +1,23 @@
+/* What is working right now: read from the videos that are getting views, used for clip length, order, titles, hashtags and the first words */
+window.TREND=(()=>{
+ let S;try{S=JSON.parse(localStorage.trend||'null')}catch{}S=S&&S.v===1?S:{v:1,at:0,n:0,len:0,kinds:{},open:{},words:[]};
+ const keep=()=>{try{localStorage.trend=JSON.stringify(S)}catch{}};
+ const KIND={win:/\b(win|wins|won|victory|crown|clutch|final|1v[1-4]|endgame)\b/i,multi:/\b(kills?|squad ?wipe|wiped?|lobby|bomb|streak|\d+ ?k)\b/i,kill:/\b(snipe|sniper|one ?shot|headshot|trick ?shot|shot|elim|200 ?iq|aim)\b/i,death:/\b(die|died|dead|death|lost|lose|losing|fail|unlucky|robbed)\b/i,funny:/\b(funny|lol|lmao|troll|trolling|prank|rage|meme|bro|wtf)\b/i,team:/\b(duo|duos|trio|squad|teammate|friend|carry|carried|random)\b/i};
+ const STOP=new Set('the a an and or of to in on for with is it this that my me i you your he she they we his her at by from as be was are but not so do did can will just when how what why who if then than out up all im its video shorts short youtube viral trending fyp gaming game new vs ft no yes one get got'.split(' '));
+ const dur=s=>{const m=/^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(s||'');return m?(+m[1]||0)*86400+(+m[2]||0)*3600+(+m[3]||0)*60+(+m[4]||0):0};
+ // views a day matters more than views: it shows what is taking off now
+ const pace=x=>x.views?x.views/Math.max(1,(x.got-(x.pub||x.got-30*864e5))/864e5):0;
+ const weight=x=>x.views?Math.max(.4,Math.log10(1+pace(x))-1):.8;
+ function learn(l,game){l=l.filter(x=>!x.own&&x.t);if(l.length<4)return null;const o={v:1,at:Date.now(),n:l.length,len:0,kinds:{},open:{},words:[],seen:l.some(x=>x.views)};
+  const D=l.filter(x=>x.dur>=7&&x.dur<=75).map(x=>[x.dur,weight(x)]).sort((a,b)=>a[0]-b[0]),W=D.reduce((a,x)=>a+x[1],0);if(D.length>=5){let c=0;for(const[d,w]of D){c+=w;if(c>=W/2){o.len=d;break}}}
+  let tw=0;const wd={};for(const x of l){const w=weight(x);tw+=w;for(const k in KIND)if(KIND[k].test(x.t))o.kinds[k]=(o.kinds[k]||0)+w;const p=TITLES.open(x.t);o.open[p]=(o.open[p]||0)+w;for(const q of new Set(x.t.toLowerCase().replace(/[#@]\S+/g,' ').match(/[a-z][a-z']{2,}/g)||[]))if(!STOP.has(q)&&!String(game||'').toLowerCase().includes(q)){const y=wd[q]||=[0,new Set];y[0]+=w;y[1].add(x.by||x.t)}}
+  for(const k in o.kinds)o.kinds[k]=+(o.kinds[k]/tw).toFixed(3);for(const k in o.open)o.open[k]=+(o.open[k]/tw).toFixed(3);
+  o.words=Object.entries(wd).filter(x=>x[1][1].size>=3).sort((a,b)=>b[1][0]-a[1][0]).slice(0,10).map(x=>x[0]);S=o;keep();return o}
+ const N={win:'wins',multi:'many kills',kill:'big shots',death:'losing',funny:'funny moments',team:'teammates'};
+ return{get S(){return S},learn,dur,pace,weight,
+  // guides for short videos in 2026 land on 15 to 30 seconds, so that is the start until it has seen enough videos itself
+  len:wide=>wide?30:Math.max(15,Math.min(40,Math.round(S.len||24))),
+  kind:w=>S.n<10?0:Math.max(0,...[w.win&&'win',w.kills>1&&'multi',w.kills===1&&'kill',w.death&&'death',w.funny&&'funny',w.team&&'team'].filter(Boolean).map(k=>S.kinds[k]||0)),
+  open:t=>S.n<10?0:S.open[TITLES.open(t)]||0,
+  say(){if(!S.n)return[];const l=[];if(S.len)l.push(`Most are around ${Math.round(S.len)} seconds long, so new clips are about ${this.len()} seconds.`);const k=Object.entries(S.kinds).filter(x=>x[1]>.08).sort((a,b)=>b[1]-a[1]).slice(0,3).map(x=>N[x[0]]);if(k.length)l.push(`Popular right now: ${k.join(', ')}. Clips like that go first.`);if(S.words.length>2)l.push(`Words that keep coming up: ${S.words.slice(0,6).join(', ')}.`);return l},
+  reset(){S={v:1,at:0,n:0,len:0,kinds:{},open:{},words:[]};keep()}}})();
