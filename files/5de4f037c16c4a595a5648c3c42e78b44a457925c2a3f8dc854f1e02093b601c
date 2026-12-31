@@ -1,0 +1,30 @@
+/* Reads text out in the voice of a short recording. Runs on this device only. Model: Kyutai Pocket TTS (CC BY 4.0) */
+(function(G){
+ const SR=24000;
+ function tokenizer(vocab,scores){const root=new Map(),enc=new TextEncoder();for(const k in vocab){let n=root;for(const c of enc.encode(k)){let m=n.get(c);if(!m)n.set(c,m=new Map());n=m}n.id=vocab[k];n.sc=scores[k]??-20}
+  const by=[...Array(256)].map((_,i)=>{const k='<0x'+i.toString(16).toUpperCase().padStart(2,'0')+'>';return[vocab[k],scores[k]??-20]});
+  return s=>{const t=enc.encode('\u2581'+s.trim().replace(/ /g,'\u2581')),n=t.length,dp=new Float64Array(n+1).fill(-1e30),nx=new Int32Array(n+1),id=new Int32Array(n+1);dp[n]=0;for(let i=n-1;i>=0;i--){let q=root;for(let j=i;j<n;j++){q=q.get(t[j]);if(!q)break;if(q.id!=null){const v=q.sc+dp[j+1];if(v>dp[i]){dp[i]=v;nx[i]=j+1;id[i]=q.id}}}if(!nx[i]){dp[i]=by[t[i]][1]+dp[i+1];nx[i]=i+1;id[i]=by[t[i]][0]}}const o=[];for(let i=0;i<n;i=nx[i])o.push(id[i]);return o}}
+ // the model reads best when a line starts with a capital, ends with a full stop and has no odd signs
+ const ONES='zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' '),TENS='  twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+ const num=n=>n<20?ONES[n]:n<100?TENS[n/10|0]+(n%10?' '+ONES[n%10]:''):n<1000?ONES[n/100|0]+' hundred'+(n%100?' '+num(n%100):''):n<1e6?num(n/1000|0)+' thousand'+(n%1000?' '+num(n%1000):''):String(n);
+ const tidy=s=>{s=s.replace(/#\S+/g,'').replace(/\*/g,'').replace(/\b(\d)v(\d)\b/gi,'$1 v $2').replace(/(\d+)\s?hp\b/gi,'$1 H P').replace(/\d+/g,d=>num(+d)).replace(/&/g,' and ').replace(/[^\p{L}\p{N}'.,!?;: -]/gu,' ').replace(/\s+/g,' ').trim();if(!s)return'';s=s.split(' ').map(w=>w.length>3&&w===w.toUpperCase()?w.toLowerCase():w).join(' ');s=s[0].toUpperCase()+s.slice(1);return/[.!?]$/.test(s)?s:s+'.'};
+ const lines=t=>{const o=[];for(const p of t.split(/(?<=[.!?])\s+|\n+/)){let q=tidy(p);if(!q)continue;while(q.length>180){let k=q.lastIndexOf(' ',170);const c=q.lastIndexOf(',',170);if(c>60)k=c+1;o.push(tidy(q.slice(0,k)));q=tidy(q.slice(k))}if(o.length&&(o.at(-1).length<28||q.length<18)&&o.at(-1).length+q.length<150)o[o.length-1]+=' '+q;else o.push(q)}return o};
+ async function make(ort,get,opt={}){
+  const so={executionProviders:['wasm'],graphOptimizationLevel:'all',...opt};const T=(t,d,s)=>new ort.Tensor(t,d,s),F=(d,s)=>T('float32',d,s);
+  const js=async n=>JSON.parse(new TextDecoder().decode(await get(n))),tok=tokenizer(await js('vocab.json'),await js('token_scores.json'));
+  const ss={},S=async n=>ss[n]||=await ort.InferenceSession.create(new Uint8Array(await get(n)),so);
+  const zero=(s,skip)=>s.inputMetadata.slice(skip).map(m=>{const sh=m.shape.map(x=>typeof x==='number'?x:0),n=sh.reduce((a,b)=>a*b,1);return T(m.type,m.type==='int64'?new BigInt64Array(n):m.type==='bool'?new Uint8Array(n):new Float32Array(n),sh)});
+  const rnd=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(Math.random()*Math.PI*2);
+  return{
+   /* the recording, 24 kHz, one channel. Gives back what makes the voice sound like you */
+   async voice(pcm){const s=await S('enc.onnx'),n=Math.floor(Math.min(pcm.length,SR*10)/1920)*1920,r=await s.run({audio:F(pcm.slice(0,n),[1,1,n])}),o=r.latents;const v={d:Float32Array.from(o.data),f:o.dims.at(-2)};await s.release?.();delete ss['enc.onnx'];return v},
+   async say(text,v,o={}){const L=lines(text),out=[],main=await S('lm.onnx'),flow=await S('lm_flow.int8.onnx'),dec=await S('decoder.int8.onnx'),tc=await S('tc.onnx');const steps=o.steps||4,sd=Math.sqrt(o.temp??.6),emp=F(new Float32Array(0),[1,0,1024]),nos=F(new Float32Array(0),[1,0,32]);
+    const step=async(seq,emb,st)=>{const f={sequence:seq,text_embeddings:emb};main.inputNames.slice(2).forEach((n,i)=>f[n]=st[i]);const r=await main.run(f);main.outputNames.slice(2).forEach((n,i)=>st[i]=r[n]);return r};
+    for(let li=0;li<L.length;li++){const ids=tok(L[li]),st=zero(main,2);await step(nos,F(v.d,[1,v.f,1024]),st);const e=(await tc.run({token_ids:T('int64',BigInt64Array.from(ids,BigInt),[1,ids.length])})).embeddings;await step(nos,e,st);
+     let cur=new Float32Array(32).fill(NaN),lat=[],eos=-1;const cap=Math.min(420,Math.round(ids.length*7+30));
+     for(let k=0;k<cap;k++){if(o.stop?.())return null;const r=await step(F(cur,[1,1,32]),emp,st);if(eos<0&&r.eos_logit.data[0]>-4)eos=k;if(eos>=0&&k>=eos+3)break;const x=Float32Array.from({length:32},()=>{let q;do q=rnd();while(Math.abs(q)>3);return q*sd});for(let j=0;j<steps;j++){const d=(await flow.run({c:r.conditioning,s:F([j/steps],[1,1]),t:F([(j+1)/steps],[1,1]),x:F(x,[1,32])})).flow_dir.data;for(let q=0;q<32;q++)x[q]+=d[q]/steps}cur=x;lat.push(x);if(k%8===0)o.on?.((li+.85*Math.min(1,k/(ids.length*3.2+8)))/L.length)}
+     const ds=zero(dec,1),pcm=[];for(let k=0;k<lat.length;k+=12){const c=lat.slice(k,k+12),b=new Float32Array(c.length*32);c.forEach((x,i)=>b.set(x,i*32));const f={latent:F(b,[1,c.length,32])};dec.inputNames.slice(1).forEach((n,i)=>f[n]=ds[i]);const r=await dec.run(f);dec.outputNames.slice(1).forEach((n,i)=>ds[i]=r[n]);pcm.push(Float32Array.from(r.audio_frame.data))}
+     const n=pcm.reduce((a,b)=>a+b.length,0),w=new Float32Array(n+(li<L.length-1?SR*.12|0:0));let p=0;for(const c of pcm){w.set(c,p);p+=c.length}out.push(w);o.on?.((li+1)/L.length)}
+    const n=out.reduce((a,b)=>a+b.length,0),w=new Float32Array(n);let p=0;for(const c of out){w.set(c,p);p+=c.length}return w}}}
+ G.SAY={make,lines,tidy,SR};
+})(typeof self!=='undefined'?self:globalThis);
