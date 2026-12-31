@@ -206,6 +206,7 @@ body{-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:trans
 <script src="learn.js"></script>
 <script src="titles.js"></script>
 <script src="trend.js"></script>
+<script src="looks.js"></script>
 <script src="templates.js"></script>
 <script src="evolve.js"></script>
 <script src="thumb.js"></script>
