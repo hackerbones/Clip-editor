@@ -1,0 +1,2 @@
+/* works out how a video was edited without slowing the app or the recording */
+self.window=self;importScripts('learn.js');onmessage=e=>{const{b,id}=e.data;try{const Z=4+12288,k=Math.floor(b.byteLength/Z),v=new DataView(b),F=[],T=[];for(let j=0;j<k;j++){T.push(v.getFloat32(j*Z,true));F.push(new Uint8Array(b,j*Z+4,12288))}postMessage({id,x:LEARN.join([LEARN.study(F,T,null)])})}catch(err){postMessage({id,err:String(err)})}};

@@ -1,0 +1,27 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="referrer" content="strict-origin-when-cross-origin"><title>wait</title><style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p,iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style></head><body><div id="p"></div><script>
+/* Plays creators' videos in YouTube's own player, muted, and says in the page title when an edited part is really playing. */
+/* where to look when the app has no search: playlists of edited clips by many different players and editors, plus a few edited gameplay channels */
+const L=['PLlGNzl8DLw2zdFd4yZg71kugUi0-1M4-R','PLVkLGwtDBqLNGmwILfJ_IVglESoe1pJ7f','PLC-uyXoq3qhUgui_s0uB8cvj-ypxLZ-yw','PLHNEocVpf5Nwy512ss26AuQJshEIl7tfm','PLlbXGXNSC1Ad88Xo-lvaDXyNaeUUICbj7','PLcPLLYL6b-QJuYA45hfC5P95xqWZuYlZn','PLh60LGKN26CCM2hdUAIYsRD_JpmPmcP9_','PLLtrr6QFRrMrvdRL3se-4ska_CIEumeWP','PLyl4dCn6T0kWyHKY8GrNqYne21_1j6rS2','PLt5uqMH91_fypR2EHIohwd_w_7M45DKHO','PLqlaTeWHSJIzNAcs1f5Da64USBjvd9zN8','PLXm4ijgo1i0Hp4kbNZGrDMAkCHPU2UK0k','PLcVnblva-BZRYtwuQdW8q9e5QN6ePQYSg'];
+const q=new URLSearchParams(location.search),WANT=+q.get('n')||6,SEC=+q.get('s')||45,LOWD=q.get('low')==='1',X=LOWD?3:1,seen=new Set((q.get('seen')||'').split(',')),like=(q.get('like')||'').split(',').filter(Boolean).map(Number),say=t=>{if(document.title!==t)document.title=t};
+// a new mix every time; places that taught it something good come up a bit more often
+const Q=(q.get('v')||'').split(',').filter(x=>/^[\w-]{6,20}$/.test(x)&&!seen.has(x)).map(v=>({v})),mix=L.map((l,i)=>({l,i,r:Math.random()*(like.includes(i)?1:.7)})).sort((a,b)=>b.r-a.r);for(const m of mix)Q.push(m);for(const m of mix)Q.push(m);
+const NO=/\b(podcast|leak(s|ed)?|trailer|tutorial|settings|patch notes|full (movie|stream)|livestream|official (music )?video|lyrics?)\b/i;
+let rate=Math.min(2,Math.max(1,+q.get('r')||1));
+/* the app calls this when this device can't follow double speed */
+window.normal=()=>{rate=1;try{P.setPlaybackRate(1)}catch(e){}if(st==='rec'||st==='hold'||st==='seek')next()};
+let P,done=0,bad=0,st='load',t0=0,from=0,mark=0,last=-1,moved=0,now0='',job={};
+const clock=()=>performance.now()/1000,end=()=>{st='end';say(done?'end':'fail');try{P&&P.stopVideo()}catch(e){}},data=()=>{try{return P.getVideoData()||{}}catch(e){return{}}},who=()=>String(data().author||'a creator').replace(/[|]/g,' ').slice(0,40);
+function next(){if(st==='end')return;if(done>=WANT||bad>=16||!Q.length)return end();job=Q.shift();t0=clock();say('wait|');if(job.v){now0=job.v;seen.add(now0);st='open';P.loadVideoById(job.v)}else{st='load';P.loadPlaylist({list:job.l,listType:'playlist',index:0})}}
+function miss(){bad++;next()}
+/* the app calls this when a video turns out to have hardly any editing */
+window.skip=()=>{if(st==='rec'||st==='hold'||st==='seek')miss()};
+function tick(){if(st==='end'||!P||!P.getPlayerState)return;const s=P.getPlayerState(),t=P.getCurrentTime?P.getCurrentTime()||0:0,c=clock();if(t!==last){last=t;moved=c}
+  if(st==='load'){const l=P.getPlaylist&&P.getPlaylist();if(l&&l.length&&(s===1||s===3||s===-1||s===5)&&c-t0>.8){const n=l.map((v,i)=>i).filter(i=>!seen.has(l[i]));const k=(n.length?n:l.map((v,i)=>i)),i=k[Math.floor(Math.random()*Math.min(k.length,150))];now0=l[i];seen.add(now0);st='open';t0=c;P.playVideoAt(i)}else if(c-t0>20*X)miss();return}
+  if(st==='open'){const d=P.getDuration();if(s===1&&c-t0>1.5&&t>.4&&d){if(d<25||d>5400||NO.test(data().title||'')||data().isLive)return miss();from=d<SEC+20?1:Math.min(d-SEC-8,Math.max(8,d*(.08+Math.random()*.6)));P.seekTo(from,true);try{P.setPlaybackRate(rate)}catch(e){}st='seek';t0=c}else if(c-t0>45*X)miss();return}
+  if(st==='seek'){if(s===1&&t>=from+.6&&t<from+20){st='rec';t0=c;mark=c;say('rec|'+who()+'|'+(data().video_id||now0)+'|'+(job.i??-1)+'|'+rate)}else if(c-t0>30*X)miss();return}
+  if(st==='rec'){ // an advert or a pause for loading is not part of the edit
+    if(s!==1||c-moved>1.2){say('wait|');st='hold';mark=c;return}if((c-t0)*rate>=SEC||t>=P.getDuration()-2){done++;next()}return}
+  if(st==='hold'){if((c-t0)*rate>SEC*.5||s===0&&c-t0>14){done++;return next()}if(c-mark>20*X)miss();else if(s===1&&c-moved<.4&&c-mark>1){st='seek';from=t-.7}}}
+window.onYouTubeIframeAPIReady=()=>{P=new YT.Player('p',{width:'100%',height:'100%',playerVars:{autoplay:1,mute:1,controls:0,rel:0,playsinline:1,iv_load_policy:3,disablekb:1,fs:0,origin:location.origin},events:{onReady(){P.mute();next();setInterval(tick,100)},onError(){miss()}}})};
+const j=document.createElement('script');j.src='https://www.youtube.com/iframe_api';j.onerror=()=>say('fail');document.head.append(j);setTimeout(()=>{if(!P)say('fail')},20000);
+</script></body></html>

@@ -1,0 +1,13 @@
+/* Looks for a newer version, and downloads only the files that changed. boot.js puts them in place at the next start. */
+const fs=require('fs'),path=require('path'),{net}=require('electron'),B=require('./boot.js');
+const FROM=process.env.CLIP_TEST&&process.env.CLIP_FROM||'https://raw.githubusercontent.com/hackerbones/Clip-editor/main/',SHELL=1;
+const have=()=>B.json(path.join(B.A,'files.json'))||{version:'0',files:{}};let going=null;
+const grab=async(p,max)=>{const r=await net.fetch(FROM+p,{cache:'no-store',signal:AbortSignal.timeout(180000)});if(!r.ok)throw Object.assign(new Error('http '+r.status),{code:r.status});const b=Buffer.from(await r.arrayBuffer());if(b.length>max)throw new Error('too big');return b};
+async function look(tell){const now=have(),t=(await grab('list.json',2e6)).toString('utf8'),m=B.open(t).pc;
+  if(!B.newer(m.version,now.version)||B.read(path.join(B.U,'bad'))===m.version)return{state:'none'};if(m.shell>SHELL)return{state:'big',version:m.version,url:m.setup||''};
+  const N=path.join(B.U,'next'),old=B.read(path.join(N,'list.json'));try{if(old&&B.open(old).pc.version===m.version)return{state:'ready',version:m.version,notes:m.notes}}catch{}
+  const todo=[...new Set(Object.entries(m.files).filter(([p,s])=>now.files[p]!==s).map(x=>x[1]))];fs.rmSync(path.join(N,'list.json'),{force:true});fs.mkdirSync(N,{recursive:true});let n=0;
+  for(const s of todo){if(!/^[0-9a-f]{64}$/.test(s))throw new Error('bad list');tell({state:'get',version:m.version,part:n++/todo.length});const f=path.join(N,s);if(fs.existsSync(f)&&B.sha(fs.readFileSync(f))===s)continue;const b=await grab('files/'+s,6e7);if(B.sha(b)!==s)throw new Error('bad file');fs.writeFileSync(f,b)}
+  // the list goes in last, so a half finished download is never used
+  fs.writeFileSync(path.join(N,'list.json'),t);return{state:'ready',version:m.version,notes:m.notes}}
+module.exports={version:()=>have().version,good:B.good,check(tell){return going||=look(tell).catch(e=>{console.error('update',e.message);return{state:e.code===404?'none':'fail'}}).then(r=>{going=null;tell(r);return r})}};

@@ -1,0 +1,47 @@
+/* Learns how a video was edited: how long shots are, what happens at the cuts, zooms, shakes, colour and beat. Keeps only numbers. */
+window.LEARN={
+ S:64,FPS:15,MAX:75,
+ study(F,T,beat){ // F: small RGB frames (64x64x3), T: their times, beat: {bpm,ph}|null
+  const S=64,N=F.length,Q=32;if(N<20)return null;
+  // only look where the picture moves, so phone buttons and black bars in a screen recording are ignored
+  const act=new Float32Array(S*S);for(let i=1;i<N;i++){const a=F[i-1],b=F[i];for(let j=0;j<S*S;j++)act[j]+=Math.min(60,Math.abs(a[j*3+1]-b[j*3+1]))}
+  const row=new Float32Array(S),col=new Float32Array(S);for(let y=0;y<S;y++)for(let x=0;x<S;x++){row[y]+=act[y*S+x]/S/N;col[x]+=act[y*S+x]/S/N}
+  const span=v=>{const th=Math.max(...v)*.22;let best=[0,S],bl=0,st=-1,gap=0;for(let i=0;i<=S;i++){if(i<S&&v[i]>=th){if(st<0)st=i;gap=0}else if(st>=0&&(++gap>2||i===S)){const e=i-gap+1;if(e-st>bl){bl=e-st;best=[st,e]}st=-1;gap=0}}return best};
+  const[y0,y1]=span(row),[x0,x1]=span(col);
+  const G=[],HI=[],lum=new Float32Array(N),sat=new Float32Array(N);let R=0,B=0,con=0;
+  for(let i=0;i<N;i++){const f=F[i],g=new Float32Array(Q*Q),h=new Float32Array(64);let L=0,L2=0,sa=0;
+   for(let y=0;y<Q;y++)for(let x=0;x<Q;x++){const j=((y0+(y+.5)/Q*(y1-y0)|0)*S+(x0+(x+.5)/Q*(x1-x0)|0))*3,r=f[j],q=f[j+1],b=f[j+2],v=(r+2*q+b)/4,mx=Math.max(r,q,b);g[y*Q+x]=v;h[(r>>6)*16+(q>>6)*4+(b>>6)]+=1/Q/Q;L+=v;L2+=v*v;sa+=mx?(mx-Math.min(r,q,b))/mx:0;R+=r/N/Q/Q;B+=b/N/Q/Q}
+   const m=L/Q/Q;con+=Math.sqrt(Math.max(0,L2/Q/Q-m*m))/N;lum[i]=m;sat[i]=sa/Q/Q;G.push(g);HI.push(h)}
+  const ncc=(a,b)=>{let x=0,y=0,xx=0,yy=0,xy=0;const n=a.length;for(let i=0;i<n;i++){x+=a[i];y+=b[i];xx+=a[i]*a[i];yy+=b[i]*b[i];xy+=a[i]*b[i]}const d=Math.sqrt((xx-x*x/n)*(yy-y*y/n));return d<1?1:(xy-x*y/n)/d};
+  const dis=(i,j)=>{let h=0;for(let k=0;k<64;k++)h+=Math.abs(HI[i][k]-HI[j][k]);return .5*h/2+.5*Math.min(1,1-ncc(G[i],G[j]))};
+  // how the picture moved between two frames: size and shift
+  const mv=(a,b)=>{let best=1e9,o=[1,0,0];const c=(Q-1)/2;for(const z of[1,.86,.93,1.07,1.15])for(let dy=-4;dy<=4;dy+=1)for(let dx=-4;dx<=4;dx+=1){if(z!==1&&(Math.abs(dx)>1||Math.abs(dy)>1))continue;let e=0,n=0;for(let y=3;y<Q-3;y+=2)for(let x=3;x<Q-3;x+=2){const u=Math.round((x-c)/z+c+dx),v=Math.round((y-c)/z+c+dy);if(u<0||v<0||u>=Q||v>=Q)continue;e+=Math.abs(b[y*Q+x]-a[v*Q+u]);n++}e=n>120?e/n:1e9;if(z===1&&!dx&&!dy)e=e*.9-.4;if(e<best){best=e;o=[z,dx,dy,e]}}return o};
+  const D=new Float32Array(N);for(let i=2;i<N-1;i++)D[i]=dis(i-2,i+1);
+  const cuts=[];for(let i=2;i<N-1;i++){let top=true;for(let k=-3;k<=3;k++)if(k&&(D[i+k]||0)>D[i]+(k<0?-1e-6:0))top=false;if(!top||D[i]<.2)continue;const w=Array.from(D.subarray(Math.max(2,i-14),Math.min(N-1,i+15))).sort((a,b)=>a-b),md=w[w.length*.4|0];if(D[i]<md*2+.08)continue;
+   // a flash inside one shot comes back to the same picture, a cut doesn't
+   const p=Math.max(0,i-3),q=Math.min(N-1,i+5);if(dis(p,q)<.12)continue;cuts.push(i)}
+  // a quick zoom inside one shot looks like a cut, until the bigger picture is laid over the smaller one
+  const grow=(a,b)=>{const c=(Q-1)/2,er=(z,dx,dy)=>{let e=0,n=0;for(let y=0;y<Q;y++)for(let x=0;x<Q;x++){const u=(x-c)/z+c+dx,v=(y-c)/z+c+dy;if(u<0||v<0||u>=Q-1||v>=Q-1)continue;const i=u|0,j=v|0,fx=u-i,fy=v-j,q=(a[j*Q+i]*(1-fx)+a[j*Q+i+1]*fx)*(1-fy)+(a[j*Q+Q+i]*(1-fx)+a[j*Q+Q+i+1]*fx)*fy;e+=Math.abs(b[y*Q+x]-q);n++}return n>300?e/n:1e9},e0=er(1,0,0);let m=1e9;for(let z=1.12;z<1.75;z+=.07)for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++)m=Math.min(m,er(z,dx,dy));return m<e0*.55&&m<17};
+  const inner=[];for(let i=cuts.length-1;i>=0;i--){const c=cuts[i],p=G[Math.max(0,c-3)],q=G[Math.min(N-1,c+3)];if(grow(p,q)||grow(q,p)){cuts.splice(i,1);inner.push(c)}}
+  const tr={cut:0,flash:0,zoom:0,whip:0},fx={punch:inner.length,shake:0,flash:0},M=[null];for(let i=1;i<N;i++)M.push(mv(G[i-1],G[i]));
+  const flash=i=>{const a=Math.max(0,i-8),z=Math.min(N,i+12),w=Array.from(lum.subarray(a,z)).sort((x,y)=>x-y),md=w[w.length>>1];let m=0;for(let k=Math.max(0,i-2);k<=Math.min(N-1,i+3);k++)m=Math.max(m,lum[k]);return m-md>38&&m>150};
+  const near=(i,n)=>cuts.some(c=>Math.abs(c-i)<=n);
+  for(const c of cuts){let z=0,s=0;for(let k=c-4;k<=c+5;k++)if(k>0&&k<N&&(k<c-1||k>c+1)&&M[k][3]<28){z+=Math.abs(Math.log(M[k][0]));if(Math.hypot(M[k][1],M[k][2])>=2)s+=Math.hypot(M[k][1],M[k][2])}tr[flash(c)?'flash':s>=4?'whip':z>=.13?'zoom':'cut']++}
+  for(let i=2,q=-9;i<N-2;i++){if(near(i,3)||i-q<7||inner.some(c=>Math.abs(c-i)<8))continue;let z=0,turn=0,l=0;for(let k=i;k<Math.min(N,i+4);k++){z+=Math.log(M[k][0]);const s=M[k][1]||M[k][2];if(s&&l&&Math.sign(s)!==Math.sign(l)&&Math.abs(s)>1)turn++;if(s)l=s}
+   if(flash(i)&&lum[i]>lum[i-1]+25){fx.flash++;q=i}else if(Math.abs(z)>=.13){fx.punch++;q=i}else if(turn>=2){fx.shake++;q=i}}
+  const ed=[0,...cuts.map(c=>T[c]),T[N-1]],sh=ed.slice(1).map((x,i)=>x-ed[i]).filter(x=>x>.12),srt=[...sh].sort((a,b)=>a-b),len=srt[srt.length>>1]||T[N-1],dur=T[N-1]-T[0];
+  let on=0;if(beat&&cuts.length>3){const b=60/beat.bpm,p=.09/b*2,hit=cuts.filter(c=>{const m=((T[c]-beat.ph)%b+b)%b;return Math.min(m,b-m)<.09}).length/cuts.length;on=Math.max(0,(hit-p)/(1-p))}
+  const sa=sat.reduce((a,b)=>a+b,0)/N,lu=lum.reduce((a,b)=>a+b,0)/N,wb=(R-B)/255;
+  const fl=sa<.06?'mono':con>62&&lu<115?'edit':wb>.14?'warm':wb<-.13?'cold':sa>.5?'pop':con<34&&lu>120?'fadeo':'none';
+  return{sh,move:act.reduce((a,b)=>a+b,0)/N/S/S,dur,cuts:cuts.length,times:cuts.map(c=>+T[c].toFixed(2)),len,first:cuts.length?T[cuts[0]]:dur,pat:sh.slice(0,12).map(x=>Math.min(3,Math.max(.5,Math.round(x/len*2)/2))),tr,fx,on,bpm:beat?.bpm||0,fl,box:[x0,y0,x1,y1]}},
+ /* one lesson out of the minutes of a long video */
+ join(l){l=l.filter(x=>x&&x.move>.6);if(!l.length)return null;const sum=f=>l.reduce((a,x)=>a+f(x),0),dur=sum(x=>x.dur),sh=l.flatMap(x=>x.sh),so=[...sh].sort((a,b)=>a-b),len=so[so.length>>1],add=k=>Object.fromEntries(Object.keys(l[0][k]).map(q=>[q,sum(x=>x[k][q])])),fl={};for(const x of l)fl[x.fl]=(fl[x.fl]||0)+x.dur;
+  // the busiest minute shows the rhythm best
+  const top=[...l].sort((a,b)=>b.cuts/b.dur-a.cuts/a.dur)[0];return{dur,cuts:sum(x=>x.cuts),len,first:l[0].first,pat:top.sh.slice(0,12).map(x=>Math.min(3,Math.max(.5,Math.round(x/len*2)/2))),tr:add('tr'),fx:add('fx'),on:0,bpm:0,fl:Object.entries(fl).sort((a,b)=>b[1]-a[1])[0][0]}},
+ /* turn everything learned so far into one style */
+ style(ls){if(!ls.length)return null;const w=ls.map((_,i)=>1+i/ls.length),W=w.reduce((a,b)=>a+b,0),avg=f=>ls.reduce((a,l,i)=>a+f(l)*w[i],0)/W;
+  const len=Math.min(6,Math.max(.25,Math.exp(avg(l=>Math.log(l.len))))),spread=(o,n)=>{const l=Object.entries(o).filter(x=>x[1]>.06).sort((a,b)=>b[1]-a[1]),t=l.reduce((a,x)=>a+x[1],0),g=Object.fromEntries(l.map(x=>[x[0],0])),r=[];for(let i=1;i<=n&&l.length;i++){const k=l.map(x=>[x[0],x[1]/t*i-g[x[0]]]).sort((a,b)=>b[1]-a[1])[0][0];g[k]++;r.push(k)}return r};
+  const tr={},fx={none:0};for(const k of['cut','flash','zoom','whip'])tr[k]=avg(l=>l.tr[k]/Math.max(1,l.cuts));for(const k of['punch','shake','flash'])fx[k]=avg(l=>Math.min(1,l.fx[k]/Math.max(1,l.cuts+1)));fx.none=Math.max(0,1-fx.punch-fx.shake-fx.flash);
+  const fls={};ls.forEach((l,i)=>fls[l.fl]=(fls[l.fl]||0)+w[i]);const fl=Object.entries(fls).sort((a,b)=>b[1]-a[1])[0][0];
+  return{n:'My style',d:`Learned from ${ls.length} video${ls.length>1?'s':''}: a cut about every ${len.toFixed(1)} s`,me:1,len,pre:len*.6,post:len*.4,pat:ls.slice(-3).flatMap(l=>l.pat.slice(0,6)),tr:spread(tr,8).concat(Object.keys(tr).some(k=>tr[k]>.06)?[]:['cut']),fx:spread(fx,8),fl,td:Math.min(.4,Math.max(.14,len*.22)),mu:len<.8?'edm':len<1.5?'dark':len<3?'hiphop':'lofi',look:'outline',col:'#ffffff'}},
+ say(l){const p=[`cut every ${l.len.toFixed(1)} s`],t=l.tr,f=l.fx;if(t.flash+f.flash>1)p.push('flashes');if(t.zoom+f.punch>1)p.push('quick zooms');if(t.whip>1)p.push('fast swipes');if(f.shake>1)p.push('shakes');if(l.on>.45)p.push('cuts on the beat');const c={edit:'strong dark colours',pop:'bright colours',warm:'warm colours',cold:'cold colours',mono:'black and white',fadeo:'faded colours'}[l.fl];if(c)p.push(c);return p.join(', ')}};

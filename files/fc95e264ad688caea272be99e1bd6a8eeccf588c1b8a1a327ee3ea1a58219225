@@ -1,0 +1,76 @@
+const{app,BrowserWindow,Tray,Menu,Notification,globalShortcut,ipcMain,protocol,net,session,shell,desktopCapturer,screen,nativeImage,nativeTheme,powerSaveBlocker}=require('electron');
+const path=require('path'),fs=require('fs'),fsp=fs.promises,crypto=require('crypto'),{Readable}=require('stream'),{pipeline}=require('stream/promises');
+const ROOT=path.join(__dirname,'app'),VIDEOS=()=>path.join(app.getPath('videos'),'Clip editor'),HOME='clip://app/index.html',KEY='Control+F8';
+app.setAppUserModelId('com.hackerbones.clipeditor');
+const update=require('./update.js'),teach=require('./teach.js');
+// a game in front must not slow the watching down
+for(const s of['disable-renderer-backgrounding','disable-background-timer-throttling','disable-backgrounding-occluded-windows'])app.commandLine.appendSwitch(s);
+app.commandLine.appendSwitch('autoplay-policy','no-user-gesture-required');
+protocol.registerSchemesAsPrivileged([{scheme:'clip',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
+let win=null,tray=null,live=false,count=0,quitting=false,awake=null,told=false,songs=new Map();
+app.on('second-instance',show);app.whenReady().then(start);
+
+const TYPE={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.csv':'text/csv; charset=utf-8','.wasm':'application/wasm','.mp3':'audio/mpeg','.m4a':'audio/mp4','.wav':'audio/wav','.ogg':'audio/ogg','.flac':'audio/flac','.woff2':'font/woff2','.mp4':'video/mp4','.mkv':'video/x-matroska','.mov':'video/quicktime'};
+const reply=(code,body=null,type)=>new Response(body,{status:code,headers:{'Cache-Control':'no-store',...(type?{'Content-Type':type}:{})}});
+async function file(f){const s=await fsp.stat(f);if(!s.isFile())return reply(404);return new Response(Readable.toWeb(fs.createReadStream(f)),{headers:{'Content-Type':TYPE[path.extname(f).toLowerCase()]||'application/octet-stream','Content-Length':String(s.size),'Cache-Control':'no-store'}})}
+async function serve(q){const u=new URL(q.url),p=decodeURIComponent(u.pathname).slice(1)||'index.html',s=u.searchParams;
+  if(u.host!=='app')return reply(404);
+  try{
+    if(q.method==='POST'){if(p==='save')return await save(q,s);if(p==='folder'){await fsp.mkdir(VIDEOS(),{recursive:true});shell.openPath(VIDEOS());return reply(204)}return reply(p==='ping'?204:404)}
+    if(p==='replay'){const f=s.get('path')||'';if(!path.isAbsolute(f)||/^[\\/]{2}/.test(f)||!['.mp4','.mkv','.mov','.ts'].includes(path.extname(f).toLowerCase()))return reply(404);return await file(f)}
+    if(p.startsWith('watched/')){const b=teach.part(+p.slice(8));return b?reply(200,b,'application/octet-stream'):reply(404)}
+    if(p==='musiclist')return reply(200,JSON.stringify(await music()),'application/json');
+    if(p.startsWith('music/')){const f=songs.get(p.slice(6))||(await music(),songs.get(p.slice(6)));return f?await file(f):reply(404)}
+    if(p.startsWith('api/'))return await api(p.slice(4),s,q);
+    const f=path.resolve(ROOT,p);if(!f.startsWith(ROOT+path.sep))return reply(404);return await file(f);
+  }catch(e){return reply(e.code==='ENOENT'?404:500)}}
+async function save(q,s){let n=path.basename((s.get('name')||'').replace(/\\/g,'/')).replace(/[<>:"/\\|?*\x00-\x1f]/g,'-');const x=n.match(/\.(mp4|jpg)$/i)?.[0];if(!x||n.length>130)return reply(400);
+  const d=s.get('live')==='1'?path.join(VIDEOS(),'Live clips'):VIDEOS();await fsp.mkdir(d,{recursive:true});let f=path.join(d,n);for(let i=2;fs.existsSync(f);i++)f=path.join(d,n.slice(0,-x.length)+` ${i}${x}`);
+  try{await pipeline(Readable.fromWeb(q.body),fs.createWriteStream(f+'.part'));await fsp.rename(f+'.part',f)}catch(e){await fsp.rm(f+'.part',{force:true}).catch(()=>{});return reply(507)}return reply(200,f,'text/plain; charset=utf-8')}
+/* songs in the Music and Downloads folders; short files are left out because they're usually ringtones and voice notes */
+async function music(){const l=[];songs=new Map();const walk=async(d,k)=>{let es=[];try{es=await fsp.readdir(d,{withFileTypes:true})}catch{return}for(const e of es){if(l.length>=1500)return;const f=path.join(d,e.name);if(e.isDirectory()){if(k<5&&!/^\.|^node_modules$|recording|ringtone|voice|clip editor/i.test(e.name))await walk(f,k+1)}else if(e.isFile()&&/\.(mp3|m4a|wav|ogg|flac)$/i.test(e.name)){const z=(await fsp.stat(f).catch(()=>null))?.size||0;if(z<7e5||z>6e7)continue;const id=String(parseInt(crypto.createHash('sha1').update(f).digest('hex').slice(0,12),16)),n=e.name.replace(/\.\w+$/,''),m=n.match(/^(.{2,40}?) - (.+)$/);songs.set(id,f);l.push({id,name:m?m[2]:n,by:m?m[1]:''})}}};
+  await walk(app.getPath('music'),0);await walk(app.getPath('downloads'),0);return l}
+const at=(u,...ok)=>{try{const x=new URL(u);return x.protocol==='https:'&&ok.some(h=>x.hostname===h||x.hostname.endsWith('.'+h))}catch{return false}};
+async function api(p,s,q){const E=encodeURIComponent;let u=null,want='',head={'User-Agent':'ClipEditor/3.0 (Windows; com.hackerbones.clipeditor)'};
+  if(p==='search'){const k=s.get('category'),w=E(s.get('q')||'');u=k==='wiki'?'https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrlimit=40&prop=imageinfo&iiprop=url%7Cmime%7Csize%7Cextmetadata&iiurlwidth=960&iiextmetadatafilter=LicenseShortName%7CArtist&gsrsearch=filetype%3Abitmap+'+w:k==='image'?'https://api.openverse.org/v1/images/?page_size=20&license=cc0,pdm,by&q='+w:`https://api.openverse.org/v1/audio/?page_size=20&license=cc0,pdm,by&category=${k==='sound_effect'?k:'music'}&q=${w}`}
+  else if(p==='audio'){if(at(s.get('u'),'freesound.org','jamendo.com','wikimedia.org'))u=s.get('u')}
+  else if(p==='picture'){want='image/';if(at(s.get('u'),'wikimedia.org','api.openverse.org'))u=s.get('u')}
+  else if(p==='title'){if(at(s.get('u'),'youtube.com','youtu.be'))u='https://www.youtube.com/oembed?format=json&url='+E(s.get('u'));else if(at(s.get('u'),'tiktok.com'))u='https://www.tiktok.com/oembed?url='+E(s.get('u'))}
+  else if(p==='youtube'){const k=q.headers.get('x-yt-key');if(!k)return reply(401);head['X-Goog-Api-Key']=k;u='https://www.googleapis.com/youtube/v3/'+(s.get('kind')==='videos'?'videos?part=snippet,statistics&maxResults=50&id='+E(s.get('id')||''):`search?part=id&type=video&order=viewCount${s.get('any')==='1'?'':'&videoDuration=short'}&relevanceLanguage=en&maxResults=50&q=${E(s.get('q')||'')}&publishedAfter=${E(s.get('after')||'')}`)}
+  else if(p==='lyrics')u='https://lrclib.net/api/search?'+(s.has('q')?'q='+E(s.get('q')):`track_name=${E(s.get('t')||'')}&artist_name=${E(s.get('a')||'')}`);
+  if(!u)return reply(404);let r;try{r=await net.fetch(u,{headers:head,signal:AbortSignal.timeout(30000)})}catch{return reply(502)}
+  const t=(r.headers.get('content-type')||'').split(';')[0];if(!r.ok)return reply(r.status);if(want&&(!t.startsWith(want)||t.includes('svg'))||+r.headers.get('content-length')>4e7)return reply(502);return reply(200,r.body,p==='audio'?'audio/mpeg':t||'application/json')}
+
+function show(){if(!win)return open();if(win.isMinimized())win.restore();win.show();win.focus()}
+function menu(){tray?.setToolTip(live?`Clip editor is watching. ${count} clip${count===1?'':'s'} saved`:'Clip editor');tray?.setContextMenu(Menu.buildFromTemplate([{label:'Open Clip editor',click:show},{label:'Save the last seconds now (Ctrl+F8)',enabled:live,click:now},{label:'Open my clips folder',click:async()=>{await fsp.mkdir(VIDEOS(),{recursive:true});shell.openPath(VIDEOS())}},{type:'separator'},{label:'Quit',click:()=>{quitting=true;app.quit()}}]))}
+const now=()=>win?.webContents.send('clip-now');
+const boxFile=()=>path.join(app.getPath('userData'),'window.json');
+function open(){let b={};try{b=JSON.parse(fs.readFileSync(boxFile(),'utf8'));const a=screen.getDisplayMatching(b).workArea;if(b.x<a.x-50||b.y<a.y-50||b.x>a.x+a.width-100||b.y>a.y+a.height-100)b={width:b.width,height:b.height}}catch{}
+  win=new BrowserWindow({width:1280,height:820,...b,minWidth:420,minHeight:560,show:false,backgroundColor:'#0a0b0d',autoHideMenuBar:true,title:'Clip editor',icon:path.join(__dirname,'icon.png'),webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false,spellcheck:false}});
+  win.removeMenu();if(b.max)win.maximize();win.once('ready-to-show',()=>win.show());
+  win.webContents.setWindowOpenHandler(({url})=>{if(/^https:\/\//.test(url))shell.openExternal(url);return{action:'deny'}});
+  win.webContents.on('will-navigate',(e,url)=>{if(!url.startsWith('clip://app/')){e.preventDefault();if(/^https:\/\//.test(url))shell.openExternal(url)}});
+  win.webContents.on('render-process-gone',()=>{live=false;menu();if(!quitting)win?.loadURL(HOME)});
+  win.on('page-title-updated',e=>e.preventDefault());
+  win.on('close',e=>{try{fs.writeFileSync(boxFile(),JSON.stringify({...win.getNormalBounds(),max:win.isMaximized()}))}catch{}
+    // closing while it watches keeps it going next to the clock
+    teach.stop();if(live&&!quitting){e.preventDefault();win.hide();if(!told){told=true;new Notification({title:'Still watching your game',body:'Clip editor is next to the clock. Right-click it to stop or quit.'}).show()}}});
+  win.on('closed',()=>{win=null;live=false;app.quit()});win.loadURL(HOME)}
+function start(){nativeTheme.themeSource='dark';protocol.handle('clip',serve);const s=session.defaultSession;
+  const ok=(p,u)=>String(u||'').startsWith('clip://app')&&['media','display-capture','clipboard-sanitized-write','fullscreen','persistent-storage'].includes(p);
+  s.setPermissionRequestHandler((w,p,cb,d)=>cb(ok(p,d.requestingUrl||w?.getURL())));s.setPermissionCheckHandler((w,p,o)=>ok(p,o));
+  // the main screen with the PC's own sound, without asking each time: it only starts from the Start watching button
+  // only what was picked in the app is recorded, and never anything else in its place
+  const shown=async t=>(await Promise.all(['screen','window'].map(k=>desktopCapturer.getSources({types:[k],thumbnailSize:t}).catch(e=>{console.error('sources',k,e.message);return[]})))).flat().filter(x=>x.id!==win?.getMediaSourceId()&&x.name!=='Clip editor');
+  let picked='';ipcMain.handle('sources',async e=>{if(e.sender!==win?.webContents)return[];const main=String(screen.getPrimaryDisplay().id),l=await shown({width:256,height:144}),n=l.filter(x=>x.id.startsWith('screen:')).length;return l.filter(x=>x.name&&(x.id.startsWith('screen:')||!x.thumbnail.isEmpty())).slice(0,40).map(x=>{const full=x.id.startsWith('screen:');return{id:x.id,full,name:full?(n>1?(x.display_id===main?'Main screen':'Other screen'):'Whole screen'):x.name.trim(),pic:x.thumbnail.isEmpty()?'':x.thumbnail.toDataURL()}})});
+  ipcMain.on('pick',(e,id)=>{if(e.sender===win?.webContents)picked=String(id||'')});
+  s.setDisplayMediaRequestHandler(async(q,cb)=>{try{if(!q.frame?.url.startsWith('clip://app/')||!q.userGesture&&!process.env.CLIP_TEST||!picked)return cb({});const v=(await shown({width:0,height:0})).find(x=>x.id===picked);cb(v?{video:{id:v.id,name:v.name},...(process.platform==='win32'&&q.audioRequested?{audio:'loopback'}:{})}:{})}catch{cb({})}});
+  ipcMain.on('live',(e,on,n)=>{if(e.sender!==win?.webContents)return;count=n;if(on!==live){live=on;if(on)globalShortcut.register(KEY,now);else globalShortcut.unregister(KEY)}menu()});
+  ipcMain.on('teach',(e,q)=>{if(e.sender!==win?.webContents)return;const light=/(^|&)low=1(&|$)/.test(q);if(live&&(!light||win.isMinimized()||!win.isVisible()))return e.reply('taught',{parts:[],stop:true});teach.start(win,q,r=>win?.webContents.send('taught',r),light)});ipcMain.on('teach-stop',e=>{if(e.sender===win?.webContents)teach.stop()});ipcMain.on('taught-ok',()=>teach.clear());
+  let told1=null;ipcMain.on('notify',(e,t,b)=>{if(e.sender!==win?.webContents)return;told1=new Notification({title:t.slice(0,80),body:b.slice(0,200),icon:path.join(__dirname,'icon.png')});told1.on('click',show);told1.show();if(!win.isFocused())win.flashFrame(true)});
+  ipcMain.on('awake',(e,on)=>{if(on&&awake==null)awake=powerSaveBlocker.start('prevent-app-suspension');if(!on&&awake!=null){powerSaveBlocker.stop(awake);awake=null}});
+  const tell=u=>win?.webContents.send('update',u),look=()=>live?0:update.check(tell);
+  ipcMain.on('page-ok',e=>{if(e.sender!==win?.webContents)return;update.good();e.reply('version',update.version());look()});ipcMain.on('look',look);setInterval(look,6*36e5);
+  ipcMain.on('restart',()=>{if(live)return;quitting=true;app.relaunch();app.quit()});
+  try{tray=new Tray(nativeImage.createFromPath(path.join(__dirname,'icon.png')).resize({width:16,height:16,quality:'best'}));tray.on('click',show)}catch{}menu();open()}
+app.on('before-quit',()=>{quitting=true});app.on('window-all-closed',()=>app.quit());

@@ -1,0 +1,9 @@
+/* Shows when a new version is ready. The app itself does the downloading and checking. */
+(()=>{const $=i=>document.getElementById(i),pc=!!window.Desk,H=window.Host;if(!pc&&!H?.updLook)return;let ver='',st={state:'none'},asked=false,later='';
+const bar=$('upd'),busy=()=>!$('busy').hidden||window.PC?.live?.run;
+function draw(){$('up-v').textContent=ver?`Version ${ver}`:'';$('up-c').textContent=st.state==='get'?`Getting version ${st.version}, ${Math.round((st.part||0)*100)}%`:st.state==='ready'?'Restart to update':'Check for updates';$('up-c').disabled=st.state==='get';
+  const s=(st.state==='ready'||st.state==='big')&&later!==st.version;bar.hidden=!s;if(s){$('up-t').textContent=st.state==='big'?`Version ${st.version} needs a new install.`:`Version ${st.version} is ready.${st.notes?' '+st.notes:''}`;$('up-g').textContent=st.state==='big'?'Get it':'Restart';$('up-g').hidden=st.state==='big'&&!st.url}}
+const go=()=>{if(st.state==='big')return pc?window.open(st.url,'_blank'):location.href=st.url;if(busy())return window.__app?.toast?.('Finish what it\'s doing first. It also updates by itself the next time you open it.');pc?Desk.restart():H.updRestart()};
+window.__upd=u=>{if(typeof u==='string')u=JSON.parse(u);st=u;draw();if(asked&&u.state!=='get'){asked=false;if(u.state==='none')$('up-v').textContent=`Version ${ver}. You have the newest one.`;if(u.state==='fail')$('up-v').textContent='Couldn\'t check. Look at your internet and try again.'}};
+$('up-g').onclick=go;$('up-l').onclick=()=>{later=st.version;draw()};$('up-c').onclick=()=>{if(st.state==='ready')return go();asked=true;$('up-v').textContent='Checking';pc?Desk.look():H.updLook()};
+if(pc){Desk.onUpdate(window.__upd);Desk.onVersion(v=>{ver=v;draw()});Desk.ok()}else{ver=H.updVersion();draw();H.updOk();H.updLook()}})();
