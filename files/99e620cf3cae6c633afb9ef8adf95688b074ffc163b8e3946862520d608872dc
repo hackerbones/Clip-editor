@@ -16,7 +16,7 @@ async function file(f){const s=await fsp.stat(f);if(!s.isFile())return reply(404
 async function serve(q){const u=new URL(q.url),p=decodeURIComponent(u.pathname).slice(1)||'index.html',s=u.searchParams;
   if(u.host!=='app')return reply(404);
   try{
-    if(q.method==='POST'){if(p==='save')return await save(q,s);if(p==='folder'){await fsp.mkdir(VIDEOS(),{recursive:true});shell.openPath(VIDEOS());return reply(204)}return reply(p==='ping'?204:404)}
+    if(q.method==='POST'){if(p==='save')return await save(q,s);if(p==='obsclip')return await obsClip(s);if(p==='folder'){await fsp.mkdir(VIDEOS(),{recursive:true});shell.openPath(VIDEOS());return reply(204)}return reply(p==='ping'?204:404)}
     if(p==='replay'){const f=s.get('path')||'';if(!path.isAbsolute(f)||/^[\\/]{2}/.test(f)||!['.mp4','.mkv','.mov','.ts'].includes(path.extname(f).toLowerCase()))return reply(404);return await file(f)}
     if(p.startsWith('watched/')){const b=teach.part(+p.slice(8));return b?reply(200,b,'application/octet-stream'):reply(404)}
     if(p==='musiclist')return reply(200,JSON.stringify(await music()),'application/json');
@@ -24,8 +24,14 @@ async function serve(q){const u=new URL(q.url),p=decodeURIComponent(u.pathname).
     if(p.startsWith('api/'))return await api(p.slice(4),s,q);
     const f=path.resolve(ROOT,p);if(!f.startsWith(ROOT+path.sep))return reply(404);return await file(f);
   }catch(e){return reply(e.code==='ENOENT'?404:500)}}
+/* live clips are Clip 1, Clip 2 and so on. The number goes on from the highest one in the folder */
+const given=new Map();
+async function nextClip(d,x){let n=0;for(const e of await fsp.readdir(d).catch(()=>[])){const m=e.match(/^Clip (\d{1,6})\.\w+(\.part)?$/i);if(m)n=Math.max(n,+m[1])}n=Math.max(n,given.get(d)||0)+1;given.set(d,n);return path.join(d,`Clip ${n}${x}`)}
+/* OBS has just saved this file with its own long name */
+async function obsClip(s){const f=s.get('path')||'',x=path.extname(f).toLowerCase();if(!path.isAbsolute(f)||/^[\\/]{2}/.test(f)||!['.mp4','.mkv','.mov','.ts'].includes(x))return reply(404);const z=await fsp.stat(f).catch(()=>null);if(!z?.isFile()||Date.now()-z.mtimeMs>18e4)return reply(404);const n=await nextClip(path.dirname(f),x);
+  for(let i=0;i<8;i++)try{if(fs.existsSync(n))return reply(409);await fsp.rename(f,n);return reply(200,n,'text/plain; charset=utf-8')}catch(e){await new Promise(r=>setTimeout(r,500))}return reply(409)}
 async function save(q,s){let n=path.basename((s.get('name')||'').replace(/\\/g,'/')).replace(/[<>:"/\\|?*\x00-\x1f]/g,'-');const x=n.match(/\.(mp4|jpg)$/i)?.[0];if(!x||n.length>130)return reply(400);
-  const d=s.get('live')==='1'?path.join(VIDEOS(),'Live clips'):VIDEOS();await fsp.mkdir(d,{recursive:true});let f=path.join(d,n);for(let i=2;fs.existsSync(f);i++)f=path.join(d,n.slice(0,-x.length)+` ${i}${x}`);
+  const d=s.get('live')==='1'?path.join(VIDEOS(),'Live clips'):VIDEOS();await fsp.mkdir(d,{recursive:true});let f=s.get('live')==='1'?await nextClip(d,x):path.join(d,n);for(let i=2;fs.existsSync(f);i++)f=path.join(d,n.slice(0,-x.length)+` ${i}${x}`);
   try{await pipeline(Readable.fromWeb(q.body),fs.createWriteStream(f+'.part'));await fsp.rename(f+'.part',f)}catch(e){await fsp.rm(f+'.part',{force:true}).catch(()=>{});return reply(507)}return reply(200,f,'text/plain; charset=utf-8')}
 /* songs in the Music and Downloads folders; short files are left out because they're usually ringtones and voice notes */
 async function music(){const l=[];songs=new Map();const walk=async(d,k)=>{let es=[];try{es=await fsp.readdir(d,{withFileTypes:true})}catch{return}for(const e of es){if(l.length>=1500)return;const f=path.join(d,e.name);if(e.isDirectory()){if(k<5&&!/^\.|^node_modules$|recording|ringtone|voice|clip editor/i.test(e.name))await walk(f,k+1)}else if(e.isFile()&&/\.(mp3|m4a|wav|ogg|flac)$/i.test(e.name)){const z=(await fsp.stat(f).catch(()=>null))?.size||0;if(z<7e5||z>6e7)continue;const id=String(parseInt(crypto.createHash('sha1').update(f).digest('hex').slice(0,12),16)),n=e.name.replace(/\.\w+$/,''),m=n.match(/^(.{2,40}?) - (.+)$/);songs.set(id,f);l.push({id,name:m?m[2]:n,by:m?m[1]:''})}}};
